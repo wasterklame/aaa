@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>No Body No Problem — LAN</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/", "cannon-es": "/vendor/cannon-es.js" } }
+</script>
+</head>
+<body>
+<div id="menu">
+  <div class="card">
+    <h1>NO BODY<br>NO PROBLEM</h1>
+    <p class="sub">комедийный стелс 3 vs 1 • мультиплеер по локалке</p>
+    <input id="code" maxlength="8" placeholder="Код комнаты (напр. 1234)" inputmode="numeric" autocomplete="off">
+    <div class="row">
+      <button id="btnCreate">Создать комнату</button>
+      <button id="btnJoin" class="alt">Войти</button>
+    </div>
+    <label class="q">Качество:
+      <select id="quality">
+        <option value="low">Низкое (слабые ПК)</option>
+        <option value="med">Среднее</option>
+        <option value="high">Высокое</option>
+      </select>
+    </label>
+    <div id="err"></div>
+    <div class="help">
+      <b>WASD</b> ходить • <b>Shift</b> бег • <b>Пробел</b> прыжок • <b>Мышь</b> камера<br>
+      <b>ЛКМ</b> (держать) взять тело/предмет • <b>колесо</b> дальше/ближе<br>
+      <b>1</b> руки • <b>2</b> швабра (ЛКМ — тереть кровь) • <b>E</b> двери/шкафы/баки<br>
+      Коп: <b>удерживай E</b> на трупе 2 сек • <b>F</b> фонарик
+    </div>
+    <div class="help small">Один игрок — тренировка: сначала ты подозреваемый, через 60 сек станешь копом.</div>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="top"><div id="role"></div><div id="timer"></div></div>
+  <div id="lobby"><div>Комната: <b id="code-show"></b></div><button id="startBtn">▶ Начать раунд (Enter)</button><button id="micBtn" class="alt">🎤 Микрофон (M)</button></div>
+  <div id="cross"></div><div id="ring"></div>
+  <div id="hint"></div><div id="tool"></div><div id="fps"></div>
+  <div id="toast"></div><div id="banner"></div>
+  <div id="wait"><div id="waitT"></div></div>
+</div>
+<div id="pause"><div>Кликни, чтобы играть<br><small>Esc — выпустить мышь</small></div></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

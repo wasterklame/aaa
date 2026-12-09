@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>World Builder — Движок локаций (Three.js)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: 'Segoe UI', system-ui, sans-serif; color: #f8fafc; }
+    #viewport { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; }
+    .panel { background: rgba(15, 23, 42, 0.94); backdrop-filter: blur(8px); border: 1px solid #334155; }
+    .tool-btn { transition: all 0.15s; border: 1px solid #334155; background: rgba(30, 41, 59, 0.5); }
+    .tool-btn:hover { background: #1e293b; border-color: #64748b; }
+    .tool-btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; box-shadow: 0 0 12px rgba(37, 99, 235, 0.45); }
+    input[type="number"], input[type="text"], select {
+      background: #0b1120; border: 1px solid #334155; color: #f8fafc; border-radius: 6px; padding: 4px 7px; font-size: 12px; width: 100%;
+    }
+    input:focus, select:focus { outline: none; border-color: #3b82f6; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <!-- Верхняя панель инструментов -->
+  <div class="panel fixed top-3 left-3 right-3 h-14 rounded-xl px-4 flex items-center justify-between z-20 shadow-xl">
+    <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2 mr-1">
+        <span class="text-xl">🏗️</span>
+        <div>
+          <div class="font-bold text-sm tracking-wide text-amber-400">WORLD BUILDER</div>
+          <div class="text-[10px] text-slate-400">Точный алгоритм buildWorld()</div>
+        </div>
+      </div>
+
+      <div class="h-7 w-px bg-slate-700"></div>
+
+      <!-- Инструменты -->
+      <div class="flex items-center gap-1" id="tool-buttons">
+        <button data-tool="select" class="tool-btn active px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Выбор и перемещение (Q)">
+          <span>🖱️</span> Выбор
+        </button>
+        <button data-tool="wallLine" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Стена с перемычкой над дверью wall() (W)">
+          <span>🧱</span> Стена wall()
+        </button>
+        <button data-tool="door" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Врезать дверь в стену (E)">
+          <span>🚪</span> Дверь
+        </button>
+        <button data-tool="box" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Статичный блок / мебель box() (B)">
+          <span>🛋️</span> Блок box()
+        </button>
+        <button data-tool="cont" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Тайник container() (C)">
+          <span>📦</span> Тайник
+        </button>
+        <button data-tool="prop" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Реквизит PROPS (P)">
+          <span>🪑</span> Реквизит
+        </button>
+        <button data-tool="tree" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Дерево (T)">
+          <span>🌲</span> Дерево
+        </button>
+        <button data-tool="spawn" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1" title="Точки спавна W.spawn (S)">
+          <span>📍</span> Спавны
+        </button>
+      </div>
+    </div>
+
+    <!-- Правая группа: Сетка, Крыша, Пресет, Экспорт -->
+    <div class="flex items-center gap-2">
+      <label class="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-800/80 px-2 py-1.5 rounded-lg border border-slate-700 cursor-pointer" title="Показать/скрыть крышу (roof)">
+        <input type="checkbox" id="toggle-roof" class="accent-amber-500" />
+        <span>Крыша</span>
+      </label>
+
+      <label class="flex items-center gap-1 text-xs text-slate-300 bg-slate-800/80 px-2 py-1.5 rounded-lg border border-slate-700 cursor-pointer">
+        <input type="checkbox" id="snap-toggle" checked class="accent-blue-500" />
+        <span>Шаг:</span>
+        <select id="grid-step" class="!w-14 !py-0.5 !px-1 text-xs">
+          <option value="0.25">0.25</option>
+          <option value="0.5" selected>0.5</option>
+          <option value="1">1.0</option>
+        </select>
+      </label>
+
+      <button id="btn-load-demo" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-emerald-300">
+        🏠 Оригинал
+      </button>
+      <button id="btn-clear" class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-400">
+        🗑️
+      </button>
+      <button id="btn-export" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs shadow-lg transition">
+        📤 Экспорт world.js
+      </button>
+    </div>
+  </div>
+
+  <!-- Левая панель: Материалы, параметры, границы двора, дерево сцены -->
+  <div class="panel fixed top-20 left-3 bottom-11 w-64 rounded-xl p-3 flex flex-col gap-3 z-10 overflow-y-auto shadow-xl">
+    <div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Материалы движка (M)</div>
+      <div id="preset-list" class="grid grid-cols-2 gap-1"></div>
+    </div>
+
+    <div class="border-t border-slate-800 pt-2.5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Параметры инструмента</div>
+      <div id="tool-params" class="space-y-2 text-xs"></div>
+    </div>
+
+    <!-- Границы двора X0..X1, Z0..Z1 -->
+    <div class="border-t border-slate-800 pt-2.5">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Границы двора (невид.)</span>
+        <input type="checkbox" id="show-bounds" checked class="accent-rose-500" title="Отображать рамку границ" />
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-xs">
+        <div><span class="text-[10px] text-slate-400">X0 (Запад)</span><input type="number" id="bound-x0" value="-10" step="1" /></div>
+        <div><span class="text-[10px] text-slate-400">X1 (Восток)</span><input type="number" id="bound-x1" value="28" step="1" /></div>
+        <div><span class="text-[10px] text-slate-400">Z0 (Север)</span><input type="number" id="bound-z0" value="-8" step="1" /></div>
+        <div><span class="text-[10px] text-slate-400">Z1 (Юг)</span><input type="number" id="bound-z1" value="24" step="1" /></div>
+      </div>
+    </div>
+
+    <div class="border-t border-slate-800 pt-2.5 mt-auto">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Элементы (<span id="obj-count" class="text-white">0</span>)</div>
+      <div id="scene-tree" class="max-h-36 overflow-y-auto space-y-1 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Правая панель: Инспектор выделенного объекта -->
+  <div id="inspector" class="panel fixed top-20 right-3 w-68 max-w-[270px] rounded-xl p-3.5 z-10 shadow-xl hidden max-h-[calc(100vh-130px)] overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
+      <span class="font-bold text-xs uppercase tracking-wider text-blue-400 truncate" id="insp-title">Инспектор</span>
+      <button id="btn-delete-obj" class="text-xs bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 px-2 py-0.5 rounded shrink-0">Удалить</button>
+    </div>
+    <div id="insp-body" class="space-y-2.5 text-xs"></div>
+  </div>
+
+  <!-- Нижняя панель -->
+  <div class="panel fixed bottom-2 left-3 right-3 h-7 rounded-lg px-3 flex items-center justify-between text-[11px] text-slate-400 z-10">
+    <div>
+      <span class="text-slate-200 font-semibold">ЛКМ</span> — действие |
+      <span class="text-slate-200 font-semibold">ПКМ</span> — орбита |
+      <span class="text-slate-200 font-semibold">СКМ / Shift+ПКМ</span> — сдвиг |
+      <span class="text-slate-200 font-semibold">R</span> — поворот 90° |
+      <span class="text-slate-200 font-semibold">Del</span> — удалить
+    </div>
+    <div id="cursor-coords" class="font-mono text-amber-300">X: 0.00 | Z: 0.00</div>
+  </div>
+
+  <!-- Модальное окно экспорта -->
+  <div id="export-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="panel w-full max-w-4xl rounded-2xl p-5 flex flex-col gap-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-base text-amber-400">Экспорт локации для buildWorld(scene, pworld)</h2>
+          <p class="text-xs text-slate-400">Выберите формат: полный готовый модуль world.js или только блок геометрии</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="export-mode" class="!w-52 text-xs">
+            <option value="full">Полный файл world.js (готовый)</option>
+            <option value="snippet">Только фрагмент (wall, box, PROPS)</option>
+          </select>
+          <button id="btn-close-export" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+        </div>
+      </div>
+      <textarea id="export-code" readonly class="w-full h-96 bg-slate-950 border border-slate-700 rounded-xl p-3 font-mono text-xs text-emerald-300 focus:outline-none"></textarea>
+      <div class="flex justify-end gap-2">
+        <span id="copy-status" class="text-xs text-emerald-400 self-center mr-auto"></span>
+        <button id="btn-copy-code" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2 rounded-lg text-xs">📋 Скопировать</button>
+        <button id="btn-download-code" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg text-xs">💾 Скачать world.js</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity z-40"></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // --- Константы 1-в-1 как в вашем world.js ---
+    const T = 0.2, H = 3, DOOR_W = 1.3, DOOR_H = 2.2;
+
+    const MATERIALS = {
+      brick:   { label: 'Кирпич',   color: 0xb85d43, tool: 'wallLine', defSize: [4, 3, 0.2] },
+      plaster: { label: 'Штукатурка', color: 0xefe6d2, tool: 'wallLine', defSize: [4, 3, 0.2] },
+      floor:   { label: 'Пол',      color: 0x8b6f4e, tool: 'box', defSize: [16, 0.1, 12] },
+      roof:    { label: 'Крыша',    color: 0x7a4a3a, tool: 'box', defSize: [17, 0.2, 13] },
+      couch:   { label: 'Диван',    color: 0x4b6fa5, tool: 'box', defSize: [2.0, 0.6, 0.9] },
+      table:   { label: 'Стол',     color: 0x9b6b3f, tool: 'box', defSize: [1.6, 0.8, 1.0] },
+      counter: { label: 'Тумба',    color: 0xdddddd, tool: 'box', defSize: [5.0, 0.9, 0.8] },
+      bed:     { label: 'Кровать',  color: 0xc9a0dc, tool: 'box', defSize: [2.0, 0.5, 1.4] },
+      fence:   { label: 'Забор',    color: 0x555555, tool: 'box', defSize: [4.0, 1.4, 0.15] },
+      ward:    { label: 'Шкаф',     color: 0xb98a5a, tool: 'cont', defSize: [1.2, 2.2, 1.6], lid: 'nx', contLabel: 'шкаф' },
+      chest:   { label: 'Сундук',   color: 0x8a5a2b, tool: 'cont', defSize: [2.2, 0.8, 1.1], lid: 'top', contLabel: 'сундук' },
+      dump:    { label: 'Бак',      color: 0x2f8f4e, tool: 'cont', defSize: [1.3, 1.1, 2.2], lid: 'top', contLabel: 'мусорный бак' },
+      crate:   { label: 'Ящик (физ)', color: 0xc89d66, tool: 'prop', defSize: [0.6, 0.6, 0.6], propKind: 'crate', mass: 4 },
+      chair:   { label: 'Стул (физ)', color: 0xb5651d, tool: 'prop', defSize: [0.45, 0.9, 0.45], propKind: 'chair', mass: 2.5 },
+    };
+
+    const THREE_MATS = {};
+    for (const [k, v] of Object.entries(MATERIALS)) {
+      THREE_MATS[k] = new THREE.MeshLambertMaterial({ color: v.color });
+    }
+    THREE_MATS.door = new THREE.MeshLambertMaterial({ color: 0x7a5230 });
+    THREE_MATS.trunk = new THREE.MeshLambertMaterial({ color: 0x6b4423 });
+    THREE_MATS.leaf = new THREE.MeshLambertMaterial({ color: 0x3f9b4a });
+
+    // --- Сцена Three.js ---
+    const canvas = document.getElementById('viewport');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog = new THREE.Fog(0x0f172a, 50, 120);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 220);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+    const dirLight = new THREE.DirectionalLight(0xfff7ed, 0.85);
+    dirLight.position.set(22, 38, 26);
+    scene.add(dirLight);
+
+    // Земля и сетка
+    const groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    );
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.set(8, -0.01, 6);
+    scene.add(groundMesh);
+
+    const gridHelper = new THREE.GridHelper(80, 80, 0x3b82f6, 0x1e293b);
+    gridHelper.position.set(8, 0.002, 6);
+    scene.add(gridHelper);
+
+    const axesHelper = new THREE.AxesHelper(2.5);
+    axesHelper.position.set(0, 0.02, 0);
+    scene.add(axesHelper);
+
+    // Визуальная рамка невидимых границ двора (X0..X1, Z0..Z1)
+    let boundsGroup = new THREE.Group();
+    scene.add(boundsGroup);
+    function updateBoundsVisual() {
+      boundsGroup.clear();
+      if (!document.getElementById('show-bounds').checked) return;
+      const X0 = parseFloat(document.getElementById('bound-x0').value) || -10;
+      const X1 = parseFloat(document.getElementById('bound-x1').value) || 28;
+      const Z0 = parseFloat(document.getElementById('bound-z0').value) || -8;
+      const Z1 = parseFloat(document.getElementById('bound-z1').value) || 24;
+      const w = X1 - X0, d = Z1 - Z0;
+      const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 4, d));
+      const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xf43f5e }));
+      line.position.set((X0 + X1) / 2, 2, (Z0 + Z1) / 2);
+      boundsGroup.add(line);
+    }
+    ['bound-x0', 'bound-x1', 'bound-z0', 'bound-z1', 'show-bounds'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', updateBoundsVisual);
+    });
+
+    // --- Камера ---
+    const camState = {
+      target: new THREE.Vector3(8, 0.5, 6),
+      radius: 23,
+      theta: 0.65,
+      phi: 0.92,
+      isOrbiting: false,
+      isPanning: false,
+      prevX: 0,
+      prevY: 0
+    };
+    function updateCamera() {
+      camState.phi = Math.max(0.12, Math.min(Math.PI / 2 - 0.04, camState.phi));
+      camState.radius = Math.max(3, Math.min(80, camState.radius));
+      camera.position.x = camState.target.x + camState.radius * Math.sin(camState.phi) * Math.sin(camState.theta);
+      camera.position.y = camState.target.y + camState.radius * Math.cos(camState.phi);
+      camera.position.z = camState.target.z + camState.radius * Math.sin(camState.phi) * Math.cos(camState.theta);
+      camera.lookAt(camState.target);
+    }
+    updateCamera();
+
+    // --- Состояние редактора ---
+    let currentTool = 'select';
+    let activePreset = 'brick';
+    let entities = [];
+    let selectedEntity = null;
+    let nextUid = 1;
+    let isDraggingEntity = false;
+    let dragOffset = new THREE.Vector3();
+    let wallStartPoint = null; // для протяжки стены wall() мышью
+    let ghostMesh = null;
+
+    // Точки спавна W.spawn (как в вашем файле)
+    let spawns = {
+      body: [4, 0.2, 9],
+      suspects: [[5.5, 0, 8], [6, 0, 10.5], [3, 0, 10.5], [3, 0, 8]],
+      cop: [4, 0, 17],
+      wait: [33, 0, 14],
+      lobby: [4, 0, 15.5]
+    };
+    let spawnMarkersGroup = new THREE.Group();
+    scene.add(spawnMarkersGroup);
+
+    const raycaster = new THREE.Raycaster();
+    const mouseNDC = new THREE.Vector2();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    function snap(val) {
+      if (!document.getElementById('snap-toggle').checked) return Math.round(val * 100) / 100;
+      const step = parseFloat(document.getElementById('grid-step').value) || 0.5;
+      return Math.round(val / step) * step;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.opacity = '1';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { t.style.opacity = '0'; }, 2200);
+    }
+
+    // --- Отрисовка маркеров точек спавна W.spawn ---
+    function rebuildSpawnMarkers() {
+      spawnMarkersGroup.clear();
+      const addMarker = (pos, color, label, spawnKey, idx = -1) => {
+        const g = new THREE.Group();
+        const cyl = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        const pin = new THREE.Mesh(
+          new THREE.SphereGeometry(0.18, 10, 10),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        pin.position.y = 0.6;
+        g.add(cyl, pin);
+        g.position.set(pos[0], Math.max(0.06, pos[1]), pos[2]);
+        g.userData = { isSpawn: true, spawnKey, idx, label };
+        spawnMarkersGroup.add(g);
+      };
+
+      addMarker(spawns.body, 0xef4444, 'Тело (body)', 'body');
+      spawns.suspects.forEach((s, i) => addMarker(s, 0xf97316, `Подозреваемый #${i + 1}`, 'suspects', i));
+      addMarker(spawns.cop, 0x3b82f6, 'Детектив (cop)', 'cop');
+      addMarker(spawns.wait, 0x8b5cf6, 'Ожидание (wait)', 'wait');
+      addMarker(spawns.lobby, 0x10b981, 'Лобби (lobby)', 'lobby');
+    }
+
+    // --- Построение 3D-меша объекта по точному алгоритму buildWorld ---
+    function buildEntityMesh(ent) {
+      if (ent.mesh) scene.remove(ent.mesh);
+      const group = new THREE.Group();
+      const showRoof = document.getElementById('toggle-roof').checked;
+
+      if (ent.kind === 'wallLine') {
+        // Алгоритм wall(axis, fixed, a, b, gaps, key) с перемычкой над дверью [DOOR_H..H]
+        const { axis, fixed, a, b, gaps, matKey } = ent;
+        const mat = THREE_MATS[matKey] || THREE_MATS.brick;
+        const sortedGaps = [...(gaps || [])].sort((x, y) => x[0] - y[0]);
+
+        const addSeg = (s0, s1, y0, y1) => {
+          if (s1 - s0 < 0.01) return;
+          const len = s1 - s0, mid = (s0 + s1) / 2, hh = y1 - y0, cy = (y0 + y1) / 2;
+          const geo = axis === 'x' ? new THREE.BoxGeometry(len, hh, T) : new THREE.BoxGeometry(T, hh, len);
+          const m = new THREE.Mesh(geo, mat);
+          if (axis === 'x') m.position.set(mid, cy, fixed);
+          else m.position.set(fixed, cy, mid);
+          group.add(m);
+        };
+
+        let cur = a;
+        for (const [g0, g1] of sortedGaps) {
+          addSeg(cur, g0, 0, H);
+          addSeg(g0, g1, DOOR_H, H); // перемычка над дверью!
+          cur = g1;
+
+          // Визуал двери в проёме (как addDoor)
+          const w = g1 - g0;
+          const doorPanel = new THREE.Mesh(
+            new THREE.BoxGeometry(axis === 'x' ? w - 0.04 : 0.08, DOOR_H, axis === 'x' ? 0.08 : w - 0.04),
+            THREE_MATS.door
+          );
+          const mid = (g0 + g1) / 2;
+          if (axis === 'x') doorPanel.position.set(mid, DOOR_H / 2, fixed);
+          else doorPanel.position.set(fixed, DOOR_H / 2, mid);
+          group.add(doorPanel);
+        }
+        addSeg(cur, b, 0, H);
+      } else if (ent.kind === 'box' || ent.kind === 'prop') {
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(ent.sx, ent.sy, ent.sz),
+          THREE_MATS[ent.matKey] || THREE_MATS.brick
+        );
+        m.position.set(ent.cx, ent.cy, ent.cz);
+        group.add(m);
+        if (ent.matKey === 'roof') group.visible = showRoof;
+      } else if (ent.kind === 'cont') {
+        // Алгоритм container(key, label, cx, cz, sx, sy, sz, lid, mat)
+        const t = 0.08;
+        const { cx, cz, sx, sy, sz, lid, matKey } = ent;
+        const mat = THREE_MATS[matKey] || THREE_MATS.chest;
+        const faces = {
+          bottom: [cx, t / 2, cz, sx, t, sz],
+          top:    [cx, sy - t / 2, cz, sx, t, sz],
+          px:     [cx + sx / 2 - t / 2, sy / 2, cz, t, sy, sz],
+          nx:     [cx - sx / 2 + t / 2, sy / 2, cz, t, sy, sz],
+          pz:     [cx, sy / 2, cz + sz / 2 - t / 2, sx, sy, t],
+          nz:     [cx, sy / 2, cz - sz / 2 + t / 2, sx, sy, t],
+        };
+        for (const [n, f] of Object.entries(faces)) {
+          const isLid = n === lid;
+          const m = new THREE.Mesh(
+            new THREE.BoxGeometry(f[3], f[4], f[5]),
+            isLid ? new THREE.MeshLambertMaterial({ color: MATERIALS[matKey].color, transparent: true, opacity: 0.4 }) : mat
+          );
+          m.position.set(f[0], f[1], f[2]);
+          group.add(m);
+        }
+      } else if (ent.kind === 'tree') {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 1.6, 5), THREE_MATS.trunk);
+        tr.position.set(ent.cx, 0.8, ent.cz);
+        const co = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 6), THREE_MATS.leaf);
+        co.position.set(ent.cx, 3.0, ent.cz);
+        group.add(tr, co);
+      }
+
+      group.userData.entity = ent;
+      scene.add(group);
+      ent.mesh = group;
+      updateSelectionBox();
+    }
+
+    document.getElementById('toggle-roof').addEventListener('change', (e) => {
+      const vis = e.target.checked;
+      entities.forEach((ent) => {
+        if (ent.matKey === 'roof' && ent.mesh) ent.mesh.visible = vis;
+      });
+    });
+
+    const selBoxHelper = new THREE.BoxHelper(new THREE.Mesh(), 0x38bdf8);
+    selBoxHelper.visible = false;
+    scene.add(selBoxHelper);
+
+    function updateSelectionBox() {
+      if (selectedEntity && selectedEntity.mesh && selectedEntity.mesh.visible) {
+        selBoxHelper.setFromObject(selectedEntity.mesh);
+        selBoxHelper.visible = true;
+      } else {
+        selBoxHelper.visible = false;
+      }
+    }
+
+    function addEntity(data) {
+      const ent = { uid: nextUid++, ...data };
+      buildEntityMesh(ent);
+      entities.push(ent);
+      refreshSceneTree();
+      return ent;
+    }
+
+    function removeEntity(ent) {
+      if (!ent) return;
+      if (ent.mesh) scene.remove(ent.mesh);
+      entities = entities.filter((e) => e !== ent);
+      if (selectedEntity === ent) selectEntity(null);
+      refreshSceneTree();
+    }
+
+    // --- Левая панель: Пресеты и параметры ---
+    function initPresetsUI() {
+      const container = document.getElementById('preset-list');
+      container.innerHTML = '';
+      for (const [key, cfg] of Object.entries(MATERIALS)) {
+        const btn = document.createElement('button');
+        btn.className = 'tool-btn p-1.5 rounded-lg text-left text-[11px] flex items-center gap-1.5';
+        btn.dataset.preset = key;
+        const hex = '#' + cfg.color.toString(16).padStart(6, '0');
+        btn.innerHTML = `<span class="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/25" style="background:${hex}"></span><span class="truncate">${cfg.label}</span>`;
+        btn.onclick = () => {
+          activePreset = key;
+          setTool(cfg.tool, cfg.defSize);
+          updatePresetHighlight();
+        };
+        container.appendChild(btn);
+      }
+      updatePresetHighlight();
+    }
+
+    function updatePresetHighlight() {
+      document.querySelectorAll('#preset-list button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.preset === activePreset);
+      });
+    }
+
+    function setTool(tool, customSize = null) {
+      currentTool = tool;
+      wallStartPoint = null;
+      document.querySelectorAll('#tool-buttons button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tool === tool);
+      });
+
+      const params = document.getElementById('tool-params');
+      params.innerHTML = '';
+
+      if (tool === 'wallLine') {
+        params.innerHTML = `<p class="text-[11px] text-slate-300 leading-relaxed">Кликните <b>начало</b> стены, затем <b>конец</b> стены (по оси X или Z). Двери врезаются инструментом <b>«Дверь»</b>.</p>`;
+      } else if (tool === 'door') {
+        params.innerHTML = `<p class="text-[11px] text-amber-300 leading-relaxed">Кликните по любой стене <b>wall()</b>, чтобы врезать дверь шириной <b>1.3м</b> с перемычкой сверху.</p>`;
+      } else if (tool === 'box' || tool === 'prop' || tool === 'cont') {
+        const s = customSize || MATERIALS[activePreset]?.defSize || [1, 1, 1];
+        params.innerHTML = `
+          <div class="grid grid-cols-3 gap-1.5">
+            <div><span class="text-[10px] text-slate-400">SX</span><input type="number" id="sp-sx" value="${s[0]}" step="0.25" min="0.1" /></div>
+            <div><span class="text-[10px] text-slate-400">SY</span><input type="number" id="sp-sy" value="${s[1]}" step="0.25" min="0.1" /></div>
+            <div><span class="text-[10px] text-slate-400">SZ</span><input type="number" id="sp-sz" value="${s[2]}" step="0.1" min="0.1" /></div>
+          </div>
+        `;
+        if (tool === 'cont') {
+          const p = MATERIALS[activePreset];
+          params.innerHTML += `
+            <input type="text" id="sp-cont-label" value="${p?.contLabel || 'тайник'}" placeholder="Название тайника" />
+            <select id="sp-cont-lid">
+              <option value="top" ${p?.lid === 'top' ? 'selected' : ''}>Крышка: top</option>
+              <option value="nx" ${p?.lid === 'nx' ? 'selected' : ''}>Дверца: nx (-X)</option>
+              <option value="px">Дверца: px (+X)</option>
+              <option value="nz">Дверца: nz (-Z)</option>
+              <option value="pz">Дверца: pz (+Z)</option>
+            </select>
+          `;
+        }
+        ['sp-sx', 'sp-sy', 'sp-sz'].forEach((id) => {
+          document.getElementById(id).addEventListener('change', rebuildGhost);
+        });
+      } else if (tool === 'spawn') {
+        params.innerHTML = `
+          <label class="text-[10px] text-slate-400">Выберите точку W.spawn:</label>
+          <select id="sp-spawn-target">
+            <option value="body">Тело (body)</option>
+            <option value="suspects:0">Подозреваемый #1</option>
+            <option value="suspects:1">Подозреваемый #2</option>
+            <option value="suspects:2">Подозреваемый #3</option>
+            <option value="suspects:3">Подозреваемый #4</option>
+            <option value="cop">Детектив (cop)</option>
+            <option value="wait">Ожидание копа (wait)</option>
+            <option value="lobby">Лобби (lobby)</option>
+          </select>
+          <p class="text-[10px] text-slate-400">Кликните по полу/земле, чтобы переместить выбранную точку спавна.</p>
+        `;
+      } else if (tool === 'tree') {
+        params.innerHTML = `<p class="text-[11px] text-slate-300">Кликните по участку, чтобы посадить дерево (ствол + крона).</p>`;
+      }
+
+      if (tool === 'select' || tool === 'door' || tool === 'spawn') {
+        if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+      } else {
+        selectEntity(null);
+        rebuildGhost();
+      }
+    }
+
+    function rebuildGhost() {
+      if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+      if (['select', 'door', 'spawn'].includes(currentTool)) return;
+
+      const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
+      if (currentTool === 'tree') {
+        ghostMesh = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 6), mat);
+      } else if (currentTool === 'wallLine') {
+        ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, H, 0.3), mat);
+      } else {
+        const sx = parseFloat(document.getElementById('sp-sx')?.value) || 1;
+        const sy = parseFloat(document.getElementById('sp-sy')?.value) || 1;
+        const sz = parseFloat(document.getElementById('sp-sz')?.value) || 1;
+        ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      }
+      scene.add(ghostMesh);
+    }
+
+    document.querySelectorAll('#tool-buttons button').forEach((btn) => {
+      btn.onclick = () => setTool(btn.dataset.tool);
+    });
+
+    // --- Инспектор объекта справа ---
+    function selectEntity(ent) {
+      selectedEntity = ent;
+      updateSelectionBox();
+      const insp = document.getElementById('inspector');
+      const body = document.getElementById('insp-body');
+      if (!ent) {
+        insp.classList.add('hidden');
+        refreshSceneTree();
+        return;
+      }
+      insp.classList.remove('hidden');
+      document.getElementById('insp-title').textContent = `${ent.name || ent.kind} #${ent.uid}`;
+      body.innerHTML = '';
+
+      if (ent.kind === 'wallLine') {
+        body.innerHTML = `
+          <div>
+            <label class="text-[10px] text-slate-400">Материал стены</label>
+            <select id="i-wmat">
+              <option value="brick" ${ent.matKey === 'brick' ? 'selected' : ''}>brick (Кирпич)</option>
+              <option value="plaster" ${ent.matKey === 'plaster' ? 'selected' : ''}>plaster (Штукатурка)</option>
+              <option value="fence" ${ent.matKey === 'fence' ? 'selected' : ''}>fence (Забор)</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+            <div><span class="text-[10px] text-slate-400">${ent.axis === 'x' ? 'Z (fixed)' : 'X (fixed)'}</span><input type="number" id="i-wfix" value="${ent.fixed}" step="0.5" /></div>
+            <div><span class="text-[10px] text-slate-400">Начало (a)</span><input type="number" id="i-wa" value="${ent.a}" step="0.5" /></div>
+            <div><span class="text-[10px] text-slate-400">Конец (b)</span><input type="number" id="i-wb" value="${ent.b}" step="0.5" /></div>
+          </div>
+          <div class="border-t border-slate-800 pt-2">
+            <div class="flex justify-between items-center mb-1">
+              <span class="text-[10px] font-bold text-amber-400">Дверные проёмы (gaps):</span>
+              <button id="i-add-gap" class="text-[10px] bg-blue-600 px-1.5 py-0.5 rounded">+ Дверь</button>
+            </div>
+            <div id="i-gaps-list" class="space-y-1"></div>
+          </div>
+        `;
+        document.getElementById('i-wmat').onchange = (e) => { ent.matKey = e.target.value; buildEntityMesh(ent); refreshSceneTree(); };
+        document.getElementById('i-wfix').onchange = (e) => { ent.fixed = parseFloat(e.target.value) || 0; buildEntityMesh(ent); };
+        document.getElementById('i-wa').onchange = (e) => { ent.a = parseFloat(e.target.value) || 0; buildEntityMesh(ent); };
+        document.getElementById('i-wb').onchange = (e) => { ent.b = parseFloat(e.target.value) || 0; buildEntityMesh(ent); };
+
+        const renderGaps = () => {
+          const gl = document.getElementById('i-gaps-list');
+          gl.innerHTML = '';
+          (ent.gaps || []).forEach((g, idx) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-1';
+            row.innerHTML = `
+              <input type="number" value="${g[0]}" step="0.25" class="gap-start" />
+              <span class="text-slate-500">→</span>
+              <input type="number" value="${g[1]}" step="0.25" class="gap-end" />
+              <button class="text-rose-400 px-1 font-bold">✕</button>
+            `;
+            row.querySelector('.gap-start').onchange = (e) => {
+              const v = parseFloat(e.target.value) || 0;
+              ent.gaps[idx] = [v, +(v + DOOR_W).toFixed(2)];
+              buildEntityMesh(ent); renderGaps();
+            };
+            row.querySelector('.gap-end').onchange = (e) => {
+              ent.gaps[idx][1] = parseFloat(e.target.value) || 0;
+              buildEntityMesh(ent);
+            };
+            row.querySelector('button').onclick = () => {
+              ent.gaps.splice(idx, 1);
+              buildEntityMesh(ent); renderGaps();
+            };
+            gl.appendChild(row);
+          });
+        };
+        renderGaps();
+
+        document.getElementById('i-add-gap').onclick = () => {
+          const mid = +((ent.a + ent.b) / 2 - DOOR_W / 2).toFixed(2);
+          ent.gaps = ent.gaps || [];
+          ent.gaps.push([mid, +(mid + DOOR_W).toFixed(2)]);
+          buildEntityMesh(ent); renderGaps();
+        };
+      } else {
+        body.innerHTML = `
+          <div>
+            <label class="text-[10px] text-slate-400">Позиция (CX, CY, CZ)</label>
+            <div class="grid grid-cols-3 gap-1">
+              <input type="number" id="i-cx" value="${ent.cx}" step="0.25" />
+              <input type="number" id="i-cy" value="${ent.cy}" step="0.25" />
+              <input type="number" id="i-cz" value="${ent.cz}" step="0.25" />
+            </div>
+          </div>
+        `;
+        if (ent.kind !== 'tree') {
+          body.innerHTML += `
+            <div>
+              <label class="text-[10px] text-slate-400">Размеры (SX, SY, SZ)</label>
+              <div class="grid grid-cols-3 gap-1">
+                <input type="number" id="i-sx" value="${ent.sx}" step="0.25" min="0.1" />
+                <input type="number" id="i-sy" value="${ent.sy}" step="0.25" min="0.1" />
+                <input type="number" id="i-sz" value="${ent.sz}" step="0.25" min="0.1" />
+              </div>
+            </div>
+          `;
+        }
+        if (ent.kind === 'cont') {
+          body.innerHTML += `
+            <div>
+              <label class="text-[10px] text-slate-400">Название тайника</label>
+              <input type="text" id="i-clabel" value="${ent.label}" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400">Крышка (lid)</label>
+              <select id="i-clid">
+                <option value="top" ${ent.lid === 'top' ? 'selected' : ''}>top (сверху)</option>
+                <option value="nx" ${ent.lid === 'nx' ? 'selected' : ''}>nx (-X)</option>
+                <option value="px" ${ent.lid === 'px' ? 'selected' : ''}>px (+X)</option>
+                <option value="nz" ${ent.lid === 'nz' ? 'selected' : ''}>nz (-Z)</option>
+                <option value="pz" ${ent.lid === 'pz' ? 'selected' : ''}>pz (+Z)</option>
+              </select>
+            </div>
+          `;
+        }
+        body.innerHTML += `
+          <div class="flex gap-1.5 pt-1">
+            <button id="i-dup" class="tool-btn flex-1 py-1 rounded text-xs">📋 Дубль</button>
+            <button id="i-rot" class="tool-btn flex-1 py-1 rounded text-xs">🔄 90°</button>
+          </div>
+        `;
+
+        ['cx', 'cy', 'cz', 'sx', 'sy', 'sz'].forEach((k) => {
+          const el = document.getElementById('i-' + k);
+          if (el) el.onchange = (e) => {
+            ent[k] = parseFloat(e.target.value) || 0;
+            if (k === 'sy' && ent.kind === 'cont') ent.cy = ent.sy / 2;
+            buildEntityMesh(ent);
+          };
+        });
+        if (document.getElementById('i-clabel')) {
+          document.getElementById('i-clabel').oninput = (e) => { ent.label = e.target.value; refreshSceneTree(); };
+          document.getElementById('i-clid').onchange = (e) => { ent.lid = e.target.value; buildEntityMesh(ent); };
+        }
+        document.getElementById('i-dup').onclick = () => {
+          const copy = { ...ent, mesh: null, cx: ent.cx + 1, cz: ent.cz + 1 };
+          selectEntity(addEntity(copy));
+        };
+        document.getElementById('i-rot').onclick = () => {
+          if (ent.kind !== 'tree') [ent.sx, ent.sz] = [ent.sz, ent.sx];
+          buildEntityMesh(ent);
+          selectEntity(ent);
+        };
+      }
+      refreshSceneTree();
+    }
+
+    document.getElementById('btn-delete-obj').onclick = () => removeEntity(selectedEntity);
+
+    function refreshSceneTree() {
+      document.getElementById('obj-count').textContent = entities.length;
+      const tree = document.getElementById('scene-tree');
+      tree.innerHTML = '';
+      for (const ent of entities) {
+        const row = document.createElement('div');
+        const isSel = selectedEntity === ent;
+        row.className = `px-2 py-1 rounded cursor-pointer flex justify-between items-center ${isSel ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-300'}`;
+        const label = ent.kind === 'wallLine'
+          ? `wall(${ent.axis}, ${ent.fixed})`
+          : `${ent.label || ent.name || ent.kind}`;
+        row.innerHTML = `<span class="truncate">${label}</span><span class="text-[10px] opacity-60">#${ent.uid}</span>`;
+        row.onclick = () => { setTool('select'); selectEntity(ent); };
+        tree.appendChild(row);
+      }
+    }
+
+    // --- Обработка кликов и перетаскивания ---
+    function getGroundHit(e) {
+      const rect = canvas.getBoundingClientRect();
+      mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouseNDC, camera);
+      const hit = new THREE.Vector3();
+      return raycaster.ray.intersectPlane(groundPlane, hit) ? hit : null;
+    }
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('mousedown', (e) => {
+      camState.prevX = e.clientX;
+      camState.prevY = e.clientY;
+
+      if (e.button === 2 && !e.shiftKey) { camState.isOrbiting = true; return; }
+      if (e.button === 1 || (e.button === 2 && e.shiftKey)) { camState.isPanning = true; return; }
+      if (e.button !== 0) return;
+
+      const hit = getGroundHit(e);
+
+      if (currentTool === 'select') {
+        raycaster.setFromCamera(mouseNDC, camera);
+        const meshes = entities.map((en) => en.mesh).filter((m) => m && m.visible);
+        const hits = raycaster.intersectObjects(meshes, true);
+        if (hits.length > 0) {
+          let obj = hits[0].object;
+          while (obj && !obj.userData.entity) obj = obj.parent;
+          if (obj && obj.userData.entity) {
+            selectEntity(obj.userData.entity);
+            if (selectedEntity.kind !== 'wallLine' && hit) {
+              isDraggingEntity = true;
+              dragOffset.set(selectedEntity.cx - hit.x, 0, selectedEntity.cz - hit.z);
+            }
+            return;
+          }
+        }
+        selectEntity(null);
+      } else if (currentTool === 'door') {
+        // Врезаем дверь в ближайшую стену wallLine
+        raycaster.setFromCamera(mouseNDC, camera);
+        const wallMeshes = entities.filter((en) => en.kind === 'wallLine').map((en) => en.mesh);
+        const hits = raycaster.intersectObjects(wallMeshes, true);
+        if (hits.length > 0) {
+          let obj = hits[0].object;
+          while (obj && !obj.userData.entity) obj = obj.parent;
+          const w = obj?.userData.entity;
+          if (w) {
+            const p = hits[0].point;
+            const coord = w.axis === 'x' ? snap(p.x - DOOR_W / 2) : snap(p.z - DOOR_W / 2);
+            const g0 = Math.max(w.a + 0.2, Math.min(w.b - DOOR_W - 0.2, coord));
+            const g1 = +(g0 + DOOR_W).toFixed(2);
+            w.gaps = w.gaps || [];
+            w.gaps.push([g0, g1]);
+            buildEntityMesh(w);
+            selectEntity(w);
+            showToast(`Дверь [${g0}, ${g1}] врезана в стену`);
+          }
+        } else {
+          showToast('Кликните по стене wall(), чтобы врезать дверь');
+        }
+      } else if (currentTool === 'wallLine' && hit) {
+        const sx = snap(hit.x), sz = snap(hit.z);
+        if (!wallStartPoint) {
+          wallStartPoint = { x: sx, z: sz };
+          showToast(`Старт стены (${sx}, ${sz}) — кликните конечную точку`);
+        } else {
+          const dx = Math.abs(sx - wallStartPoint.x);
+          const dz = Math.abs(sz - wallStartPoint.z);
+          const matKey = ['brick', 'plaster', 'fence'].includes(activePreset) ? activePreset : 'brick';
+          if (dx >= dz && dx > 0.1) {
+            const a = Math.min(wallStartPoint.x, sx), b = Math.max(wallStartPoint.x, sx);
+            addEntity({ kind: 'wallLine', axis: 'x', fixed: wallStartPoint.z, a, b, gaps: [], matKey, name: 'Стена X' });
+          } else if (dz > 0.1) {
+            const a = Math.min(wallStartPoint.z, sz), b = Math.max(wallStartPoint.z, sz);
+            addEntity({ kind: 'wallLine', axis: 'z', fixed: wallStartPoint.x, a, b, gaps: [], matKey, name: 'Стена Z' });
+          }
+          wallStartPoint = null;
+          rebuildGhost();
+        }
+      } else if (currentTool === 'spawn' && hit) {
+        const target = document.getElementById('sp-spawn-target').value;
+        const sx = snap(hit.x), sz = snap(hit.z);
+        if (target.startsWith('suspects:')) {
+          const idx = parseInt(target.split(':')[1]);
+          spawns.suspects[idx] = [sx, 0, sz];
+        } else {
+          spawns[target] = [sx, target === 'body' ? 0.2 : 0, sz];
+        }
+        rebuildSpawnMarkers();
+        showToast(`Точка ${target} перемещена в [${sx}, ${sz}]`);
+      } else if (hit) {
+        const cx = snap(hit.x), cz = snap(hit.z);
+        const sx = parseFloat(document.getElementById('sp-sx')?.value) || 1;
+        const sy = parseFloat(document.getElementById('sp-sy')?.value) || 1;
+        const sz = parseFloat(document.getElementById('sp-sz')?.value) || 1;
+
+        if (currentTool === 'box') {
+          const mKey = MATERIALS[activePreset]?.tool === 'box' ? activePreset : 'table';
+          addEntity({ kind: 'box', matKey: mKey, name: MATERIALS[mKey].label, cx, cy: sy / 2, cz, sx, sy, sz });
+        } else if (currentTool === 'cont') {
+          const mKey = ['ward', 'chest', 'dump'].includes(activePreset) ? activePreset : 'chest';
+          const label = document.getElementById('sp-cont-label')?.value || 'тайник';
+          const lid = document.getElementById('sp-cont-lid')?.value || 'top';
+          addEntity({ kind: 'cont', matKey: mKey, name: label, label, lid, cx, cy: sy / 2, cz, sx, sy, sz });
+        } else if (currentTool === 'prop') {
+          const pKey = ['crate', 'chair'].includes(activePreset) ? activePreset : 'crate';
+          const cfg = MATERIALS[pKey];
+          addEntity({ kind: 'prop', matKey: pKey, propKind: cfg.propKind, mass: cfg.mass, name: cfg.label, cx, cy: +(sy / 2 + 0.05).toFixed(2), cz, sx, sy, sz });
+        } else if (currentTool === 'tree') {
+          addEntity({ kind: 'tree', name: 'Дерево', cx, cy: 0, cz });
+        }
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      const dx = e.clientX - camState.prevX, dy = e.clientY - camState.prevY;
+      camState.prevX = e.clientX; camState.prevY = e.clientY;
+
+      if (camState.isOrbiting) {
+        camState.theta -= dx * 0.007;
+        camState.phi -= dy * 0.007;
+        updateCamera();
+        return;
+      }
+      if (camState.isPanning) {
+        const pan = camState.radius * 0.0015;
+        camState.target.addScaledVector(new THREE.Vector3(Math.cos(camState.theta), 0, -Math.sin(camState.theta)), -dx * pan);
+        camState.target.addScaledVector(new THREE.Vector3(Math.sin(camState.theta), 0, Math.cos(camState.theta)), -dy * pan);
+        updateCamera();
+        return;
+      }
+
+      const hit = getGroundHit(e);
+      if (!hit) return;
+      const sx = snap(hit.x), sz = snap(hit.z);
+      document.getElementById('cursor-coords').textContent = `X: ${sx.toFixed(2)} | Z: ${sz.toFixed(2)}`;
+
+      if (isDraggingEntity && selectedEntity) {
+        selectedEntity.cx = snap(hit.x + dragOffset.x);
+        selectedEntity.cz = snap(hit.z + dragOffset.z);
+        buildEntityMesh(selectedEntity);
+        if (document.getElementById('i-cx')) {
+          document.getElementById('i-cx').value = selectedEntity.cx;
+          document.getElementById('i-cz').value = selectedEntity.cz;
+        }
+      } else if (ghostMesh) {
+        if (currentTool === 'wallLine' && wallStartPoint) {
+          const dxW = Math.abs(sx - wallStartPoint.x), dzW = Math.abs(sz - wallStartPoint.z);
+          if (dxW >= dzW) {
+            const len = Math.max(0.2, dxW);
+            ghostMesh.geometry.dispose();
+            ghostMesh.geometry = new THREE.BoxGeometry(len, H, T);
+            ghostMesh.position.set((wallStartPoint.x + sx) / 2, H / 2, wallStartPoint.z);
+          } else {
+            const len = Math.max(0.2, dzW);
+            ghostMesh.geometry.dispose();
+            ghostMesh.geometry = new THREE.BoxGeometry(T, H, len);
+            ghostMesh.position.set(wallStartPoint.x, H / 2, (wallStartPoint.z + sz) / 2);
+          }
+        } else {
+          const sy = parseFloat(document.getElementById('sp-sy')?.value) || 1;
+          ghostMesh.position.set(sx, currentTool === 'tree' ? 1.6 : (currentTool === 'wallLine' ? H / 2 : sy / 2), sz);
+        }
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      camState.isOrbiting = false;
+      camState.isPanning = false;
+      if (isDraggingEntity) { isDraggingEntity = false; refreshSceneTree(); }
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camState.radius += e.deltaY * 0.015;
+      updateCamera();
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.code === 'KeyQ') setTool('select');
+      if (e.code === 'KeyW') setTool('wallLine');
+      if (e.code === 'KeyE') setTool('door');
+      if (e.code === 'KeyB') setTool('box');
+      if (e.code === 'KeyC') setTool('cont');
+      if (e.code === 'KeyP') setTool('prop');
+      if (e.code === 'KeyT') setTool('tree');
+      if (e.code === 'KeyS') setTool('spawn');
+      if (e.code === 'KeyR') {
+        if (selectedEntity && selectedEntity.kind !== 'wallLine' && selectedEntity.kind !== 'tree') {
+          [selectedEntity.sx, selectedEntity.sz] = [selectedEntity.sz, selectedEntity.sx];
+          buildEntityMesh(selectedEntity);
+          selectEntity(selectedEntity);
+        } else if (['box', 'cont', 'prop'].includes(currentTool)) {
+          const sxEl = document.getElementById('sp-sx'), szEl = document.getElementById('sp-sz');
+          [sxEl.value, szEl.value] = [szEl.value, sxEl.value];
+          rebuildGhost();
+        }
+      }
+      if (e.code === 'Delete' || e.code === 'Backspace') removeEntity(selectedEntity);
+    });
+
+    // --- Загрузка 100% оригинальной карты из вашего файла ---
+    function loadOriginalWorld() {
+      entities.forEach((e) => e.mesh && scene.remove(e.mesh));
+      entities = [];
+      selectEntity(null);
+
+      document.getElementById('bound-x0').value = -10;
+      document.getElementById('bound-x1').value = 28;
+      document.getElementById('bound-z0').value = -8;
+      document.getElementById('bound-z1').value = 24;
+      updateBoundsVisual();
+
+      // Пол и крыша
+      addEntity({ kind: 'box', matKey: 'floor', name: 'floor', cx: 8, cy: 0.05, cz: 6, sx: 16, sy: 0.1, sz: 12 });
+      addEntity({ kind: 'box', matKey: 'roof', name: 'roof', cx: 8, cy: 3.1, cz: 6, sx: 17, sy: 0.2, sz: 13 });
+
+      // Все 7 стен wall() из вашего файла
+      const bw = DOOR_W;
+      addEntity({ kind: 'wallLine', axis: 'x', fixed: 12, a: 0, b: 16, gaps: [[3, +(3 + bw).toFixed(2)]], matKey: 'brick', name: 'Фасад (вход)' });
+      addEntity({ kind: 'wallLine', axis: 'x', fixed: 0, a: 0, b: 16, gaps: [], matKey: 'brick', name: 'Задняя' });
+      addEntity({ kind: 'wallLine', axis: 'z', fixed: 0, a: 0, b: 12, gaps: [], matKey: 'brick', name: 'Западная' });
+      addEntity({ kind: 'wallLine', axis: 'z', fixed: 16, a: 0, b: 12, gaps: [[8, +(8 + bw).toFixed(2)]], matKey: 'brick', name: 'Восточная (двор)' });
+      addEntity({ kind: 'wallLine', axis: 'z', fixed: 8, a: 0, b: 12, gaps: [[8, +(8 + bw).toFixed(2)], [2, +(2 + bw).toFixed(2)]], matKey: 'plaster', name: 'Перегородка Z=8' });
+      addEntity({ kind: 'wallLine', axis: 'x', fixed: 6, a: 0, b: 8, gaps: [[3, +(3 + bw).toFixed(2)]], matKey: 'plaster', name: 'Перегородка X=6 (лев)' });
+      addEntity({ kind: 'wallLine', axis: 'x', fixed: 6, a: 8, b: 16, gaps: [[11, +(11 + bw).toFixed(2)]], matKey: 'plaster', name: 'Перегородка X=6 (прав)' });
+
+      // Мебель
+      addEntity({ kind: 'box', matKey: 'couch', name: 'couch', cx: 1.5, cy: 0.3, cz: 6.9, sx: 2.0, sy: 0.6, sz: 0.9 });
+      addEntity({ kind: 'box', matKey: 'couch', name: 'couch_back', cx: 1.0, cy: 0.65, cz: 6.5, sx: 1.0, sy: 0.7, sz: 0.2 });
+      addEntity({ kind: 'box', matKey: 'table', name: 'table', cx: 12.2, cy: 0.4, cz: 9.6, sx: 1.6, sy: 0.8, sz: 1.0 });
+      addEntity({ kind: 'box', matKey: 'counter', name: 'counter', cx: 12, cy: 0.45, cz: 11.45, sx: 5, sy: 0.9, sz: 0.8 });
+      addEntity({ kind: 'box', matKey: 'bed', name: 'bed', cx: 2.2, cy: 0.25, cz: 1.2, sx: 2.0, sy: 0.5, sz: 1.4 });
+      addEntity({ kind: 'box', matKey: 'couch', name: 'couch_hall', cx: 5.8, cy: 0.25, cz: 11.5, sx: 1.6, sy: 0.5, sz: 0.7 });
+
+      // Контейнеры-тайники
+      addEntity({ kind: 'cont', matKey: 'ward', label: 'шкаф', cx: 7.3, cy: 1.1, cz: 4.6, sx: 1.2, sy: 2.2, sz: 1.6, lid: 'nx' });
+      addEntity({ kind: 'cont', matKey: 'chest', label: 'сундук', cx: 13.2, cy: 0.4, cz: 1.1, sx: 2.2, sy: 0.8, sz: 1.1, lid: 'top' });
+      addEntity({ kind: 'cont', matKey: 'dump', label: 'мусорный бак', cx: 18.6, cy: 0.55, cz: 5.5, sx: 1.3, sy: 1.1, sz: 2.2, lid: 'top' });
+
+      // Деревья
+      for (const [x, z] of [[-6, -4], [-6, 14], [22, -4], [22, 15], [8, -8], [10, 21], [-8, 6], [25, 8]]) {
+        addEntity({ kind: 'tree', name: 'Дерево', cx: x, cy: 0, cz: z });
+      }
+
+      // Реквизит PROPS
+      const origProps = [
+        ['crate', 0.6, 0.6, 0.6, 4, [10, 0.35, 2]],
+        ['crate', 0.6, 0.6, 0.6, 4, [11, 0.35, 4.5]],
+        ['crate', 0.6, 0.6, 0.6, 4, [6, 0.35, 10]],
+        ['chair', 0.45, 0.9, 0.45, 2.5, [11, 0.5, 10.6]],
+        ['chair', 0.45, 0.9, 0.45, 2.5, [13.4, 0.5, 10.6]],
+        ['chair', 0.45, 0.9, 0.45, 2.5, [4.5, 0.5, 9]],
+      ];
+      origProps.forEach(([propKind, sx, sy, sz, mass, sp]) => {
+        addEntity({ kind: 'prop', matKey: propKind, propKind, mass, name: propKind, cx: sp[0], cy: sp[1], cz: sp[2], sx, sy, sz });
+      });
+
+      spawns = {
+        body: [4, 0.2, 9],
+        suspects: [[5.5, 0, 8], [6, 0, 10.5], [3, 0, 10.5], [3, 0, 8]],
+        cop: [4, 0, 17],
+        wait: [33, 0, 14],
+        lobby: [4, 0, 15.5]
+      };
+      rebuildSpawnMarkers();
+      showToast('Загружена точная карта из вашего world.js');
+    }
+
+    document.getElementById('btn-load-demo').onclick = loadOriginalWorld;
+    document.getElementById('btn-clear').onclick = () => {
+      entities.forEach((e) => e.mesh && scene.remove(e.mesh));
+      entities = [];
+      selectEntity(null);
+      refreshSceneTree();
+      showToast('Сцена очищена');
+    };
+
+    // --- Генерация кода для вашего движка ---
+    function generateSnippet() {
+      const X0 = parseFloat(document.getElementById('bound-x0').value) || -10;
+      const X1 = parseFloat(document.getElementById('bound-x1').value) || 28;
+      const Z0 = parseFloat(document.getElementById('bound-z0').value) || -8;
+      const Z1 = parseFloat(document.getElementById('bound-z1').value) || 24;
+
+      const out = [];
+      out.push(`  // границы двора (невидимые)`);
+      out.push(`  const X0 = ${X0}, X1 = ${X1}, Z0 = ${Z0}, Z1 = ${Z1};`);
+      out.push(`  box(null, (X0 + X1) / 2, 2, Z0 - 0.5, X1 - X0 + 2, 4, 1, { invisible: true });`);
+      out.push(`  box(null, (X0 + X1) / 2, 2, Z1 + 0.5, X1 - X0 + 2, 4, 1, { invisible: true });`);
+      out.push(`  box(null, X0 - 0.5, 2, (Z0 + Z1) / 2, 1, 4, Z1 - Z0 + 2, { invisible: true });`);
+      out.push(`  box(null, X1 + 0.5, 2, (Z0 + Z1) / 2, 1, 4, Z1 - Z0 + 2, { invisible: true });`);
+      out.push('');
+
+      const wallLines = entities.filter((e) => e.kind === 'wallLine');
+      if (wallLines.length) {
+        out.push(`  // стены с проёмами и дверьми`);
+        wallLines.forEach((w) => {
+          const gapsStr = JSON.stringify(w.gaps || []);
+          out.push(`  wall('${w.axis}', ${w.fixed}, ${w.a}, ${w.b}, ${gapsStr}, '${w.matKey}');`);
+        });
+        out.push('');
+      }
+
+      const boxes = entities.filter((e) => e.kind === 'box');
+      if (boxes.length) {
+        out.push(`  // пол, крыша и мебель`);
+        boxes.forEach((b) => {
+          out.push(`  box('${b.matKey}', ${b.cx}, ${b.cy}, ${b.cz}, ${b.sx}, ${b.sy}, ${b.sz});`);
+        });
+        out.push('');
+      }
+
+      const conts = entities.filter((e) => e.kind === 'cont');
+      if (conts.length) {
+        out.push(`  // контейнеры-тайники`);
+        conts.forEach((c) => {
+          out.push(`  container('${c.matKey}', '${c.label}', ${c.cx}, ${c.cz}, ${c.sx}, ${c.sy}, ${c.sz}, '${c.lid}', '${c.matKey}');`);
+        });
+        out.push('');
+      }
+
+      const trees = entities.filter((e) => e.kind === 'tree');
+      if (trees.length) {
+        const coords = trees.map((t) => `[${t.cx}, ${t.cz}]`).join(', ');
+        out.push(`  // деревья (декор)`);
+        out.push(`  for (const [x, z] of [${coords}]) {`);
+        out.push(`    const tr = new THREE.CylinderGeometry(0.2, 0.25, 1.6, 5); push('trunk', tr, x, 0.8, z);`);
+        out.push(`    const co = new THREE.ConeGeometry(1.4, 3.2, 6); push('leaf', co, x, 3.0, z);`);
+        out.push(`  }`);
+        out.push('');
+      }
+
+      const props = entities.filter((e) => e.kind === 'prop');
+      out.push(`  const PROPS = [`);
+      props.forEach((p) => {
+        out.push(`    ['${p.propKind}', ${p.sx}, ${p.sy}, ${p.sz}, ${p.mass}, [${p.cx}, ${p.cy}, ${p.cz}]],`);
+      });
+      out.push(`  ];`);
+      out.push('');
+      out.push(`  W.spawn = ${JSON.stringify(spawns)};`);
+
+      return out.join('\n');
+    }
+
+    function generateFullFile() {
+      const snippet = generateSnippet();
+      return `// Мир: дом, двор, мебель, двери, тайники, реквизит. Статика склеивается по материалам (мало draw call'ов).
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
+
+const TILE = 2, T = 0.2, H = 3, DOOR_W = 1.3, DOOR_H = 2.2;
+
+function boxGeo(sx, sy, sz) {
+  const g = new THREE.BoxGeometry(sx, sy, sz), uv = g.attributes.uv;
+  const dims = [[sz, sy], [sz, sy], [sx, sz], [sx, sz], [sx, sy], [sx, sy]];
+  for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) {
+    const k = f * 4 + i;
+    uv.setXY(k, uv.getX(k) * dims[f][0] / TILE, uv.getY(k) * dims[f][1] / TILE);
+  }
+  return g;
+}
+
+export function buildWorld(scene, pworld) {
+  const W = { solids: [], doors: [], conts: [], interact: [], props: [], pworld };
+  const loader = new THREE.TextureLoader();
+  const tex = (n, rx = 1, ry = 1) => {
+    const t = loader.load('/assets/' + n);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 1; return t;
+  };
+  const lam = (color, map) => new THREE.MeshLambertMaterial({ color, map: map || null });
+  const M = {
+    brick: lam(0xffffff, tex('brick.jpg')), plaster: lam(0xefe6d2), floor: lam(0xffffff, tex('floor.jpg')),
+    roof: lam(0x7a4a3a), couch: lam(0x4b6fa5), counter: lam(0xdddddd), table: lam(0x9b6b3f), bed: lam(0xc9a0dc),
+    dump: lam(0x2f8f4e), chest: lam(0x8a5a2b), ward: lam(0xb98a5a), door: lam(0x7a5230), fence: lam(0x555555),
+    trunk: lam(0x6b4423), leaf: lam(0x3f9b4a),
+  };
+  const crateMat = lam(0xffffff, tex('crate.jpg')), chairMat = lam(0xb5651d);
+  const batch = new Map();
+  const push = (key, geo, x, y, z) => {
+    geo.translate(x, y, z);
+    if (!batch.has(key)) batch.set(key, []);
+    batch.get(key).push(geo);
+  };
+
+  function mkBody(cx, cy, cz, sx, sy, sz) {
+    if (!pworld) return null;
+    const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(sx / 2, sy / 2, sz / 2)) });
+    b.position.set(cx, cy, cz); pworld.addBody(b); return b;
+  }
+  function box(key, cx, cy, cz, sx, sy, sz, opt = {}) {
+    if (key && !opt.invisible) push(key, boxGeo(sx, sy, sz), cx, cy, cz);
+    const s = { min: [cx - sx / 2, cy - sy / 2, cz - sz / 2], max: [cx + sx / 2, cy + sy / 2, cz + sz / 2], enabled: true, body: mkBody(cx, cy, cz, sx, sy, sz) };
+    W.solids.push(s); return s;
+  }
+  function setSolid(s, en) {
+    if (s.enabled === en) return; s.enabled = en;
+    if (s.body && pworld) { if (en) pworld.addBody(s.body); else pworld.removeBody(s.body); }
+  }
+  function dynBox(mat, cx, cy, cz, sx, sy, sz) {
+    const mesh = new THREE.Mesh(boxGeo(sx, sy, sz), mat); mesh.position.set(cx, cy, cz); scene.add(mesh);
+    const s = { min: [cx - sx / 2, cy - sy / 2, cz - sz / 2], max: [cx + sx / 2, cy + sy / 2, cz + sz / 2], enabled: true, body: mkBody(cx, cy, cz, sx, sy, sz) };
+    W.solids.push(s); return { mesh, s };
+  }
+  const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+  function proxy(kind, id, cx, cy, cz, sx, sy, sz) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), proxyMat);
+    m.position.set(cx, cy, cz); m.userData = { kind, id }; scene.add(m); W.interact.push(m); m.updateMatrixWorld();
+    return m;
+  }
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), lam(0xffffff, tex('grass.jpg', 20, 20)));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(8, 0, 6); scene.add(ground);
+  if (pworld) { const gb = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() }); gb.quaternion.setFromEuler(-Math.PI / 2, 0, 0); pworld.addBody(gb); }
+
+  function wall(axis, fixed, a, b, gaps, key) {
+    const seg = (s0, s1, y0, y1) => {
+      if (s1 - s0 < 0.01) return;
+      const len = s1 - s0, mid = (s0 + s1) / 2, hh = y1 - y0, cy = (y0 + y1) / 2;
+      if (axis === 'x') box(key, mid, cy, fixed, len, hh, T); else box(key, fixed, cy, mid, T, hh, len);
+    };
+    let cur = a;
+    for (const [g0, g1] of gaps) {
+      seg(cur, g0, 0, H); seg(g0, g1, DOOR_H, H); cur = g1;
+      addDoor(axis, fixed, g0, g1);
+    }
+    seg(cur, b, 0, H);
+  }
+  function addDoor(axis, fixed, g0, g1) {
+    const w = g1 - g0, id = W.doors.length;
+    const pivot = new THREE.Group();
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, DOOR_H, 0.08), M.door);
+    panel.position.set(w / 2, DOOR_H / 2, 0); pivot.add(panel);
+    const closedRot = axis === 'x' ? 0 : -Math.PI / 2, openRot = axis === 'x' ? -Math.PI / 2 : 0;
+    if (axis === 'x') pivot.position.set(g0, 0, fixed); else pivot.position.set(fixed, 0, g0);
+    pivot.rotation.y = closedRot; scene.add(pivot);
+    const mid = (g0 + g1) / 2;
+    const cx = axis === 'x' ? mid : fixed, cz = axis === 'x' ? fixed : mid;
+    const sx = axis === 'x' ? w : 0.14, sz = axis === 'x' ? 0.14 : w;
+    const solid = box(null, cx, DOOR_H / 2, cz, sx, DOOR_H, sz, { invisible: true });
+    proxy('door', id, cx, DOOR_H / 2, cz, axis === 'x' ? w + 0.3 : 0.5, DOOR_H, axis === 'x' ? 0.5 : w + 0.3);
+    W.doors.push({ id, pivot, solid, open: false, cur: closedRot, closedRot, openRot, cx, cz, hx: sx / 2 + 0.45, hz: sz / 2 + 0.45 });
+  }
+  function container(key, label, cx, cz, sx, sy, sz, lid, mat) {
+    const t = 0.08, id = W.conts.length;
+    const faces = {
+      bottom: [cx, t / 2, cz, sx, t, sz], top: [cx, sy - t / 2, cz, sx, t, sz],
+      px: [cx + sx / 2 - t / 2, sy / 2, cz, t, sy, sz], nx: [cx - sx / 2 + t / 2, sy / 2, cz, t, sy, sz],
+      pz: [cx, sy / 2, cz + sz / 2 - t / 2, sx, sy, t], nz: [cx, sy / 2, cz - sz / 2 + t / 2, sx, sy, t],
+    };
+    for (const [n, f] of Object.entries(faces)) if (n !== lid) box(key, ...f);
+    const lf = faces[lid], l = dynBox(M[mat], ...lf);
+    proxy('cont', id, cx, sy / 2, cz, sx + 0.1, sy + 0.1, sz + 0.1);
+    W.conts.push({ id, label, lidMesh: l.mesh, lidSolid: l.s, open: false, cx, cz,
+      inner: [[cx - sx / 2 + t, t, cz - sz / 2 + t], [cx + sx / 2 - t, sy, cz + sz / 2 - t]] });
+  }
+
+${snippet}
+
+  for (const [key, geos] of batch) {
+    const m = new THREE.Mesh(mergeGeometries(geos, false), M[key]);
+    scene.add(m);
+  }
+
+  W.makeProps = (startId) => PROPS.map(([kind, sx, sy, sz, mass, sp], i) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), kind === 'crate' ? crateMat : chairMat);
+    mesh.position.set(...sp); mesh.userData.id = startId + i; scene.add(mesh);
+    let body = null;
+    if (pworld) {
+      body = new CANNON.Body({ mass, shape: new CANNON.Box(new CANNON.Vec3(sx / 2, sy / 2, sz / 2)), linearDamping: 0.2, angularDamping: 0.4 });
+      body.position.set(...sp); body.allowSleep = true; body.sleepSpeedLimit = 0.2; body.sleepTimeLimit = 0.6; pworld.addBody(body);
+    }
+    return { id: startId + i, isPart: false, mesh, body, spawn: sp, tp: new THREE.Vector3(...sp), tq: new THREE.Quaternion(), first: true };
+  });
+
+  W.setOpen = (kind, id, open) => {
+    if (kind === 'door') { const d = W.doors[id]; if (!d) return; d.open = open; setSolid(d.solid, !open); }
+    else { const c = W.conts[id]; if (!c) return; c.open = open; setSolid(c.lidSolid, !open); c.lidMesh.visible = !open; }
+  };
+  W.openBits = () => [...W.doors.map(d => d.open ? 1 : 0), ...W.conts.map(c => c.open ? 1 : 0)];
+  W.applyBits = (bits) => {
+    W.doors.forEach((d, i) => { if (!!bits[i] !== d.open) W.setOpen('door', i, !!bits[i]); });
+    W.conts.forEach((c, i) => { const v = !!bits[W.doors.length + i]; if (v !== c.open) W.setOpen('cont', i, v); });
+  };
+  W.closeAll = () => { W.doors.forEach((d, i) => W.setOpen('door', i, false)); W.conts.forEach((c, i) => W.setOpen('cont', i, false)); };
+  W.update = (dt) => {
+    const k = 1 - Math.exp(-dt * 12);
+    for (const d of W.doors) {
+      const target = d.open ? d.openRot : d.closedRot;
+      d.cur += (target - d.cur) * k; d.pivot.rotation.y = d.cur;
+    }
+  };
+  W.hiddenAt = (p) => W.conts.some(c => !c.open &&
+    p.x > c.inner[0][0] && p.x < c.inner[1][0] && p.z > c.inner[0][2] && p.z < c.inner[1][2] && p.y > 0 && p.y < c.inner[1][1]);
+  W.doorOccupied = (id, positions) => {
+    const d = W.doors[id]; if (!d) return false;
+    return positions.some(p => Math.abs(p[0] - d.cx) < d.hx && Math.abs(p[2] - d.cz) < d.hz && p[1] < DOOR_H);
+  };
+  W.centerOf = (kind, id) => { const o = kind === 'door' ? W.doors[id] : W.conts[id]; return o ? [o.cx, o.cz] : null; };
+
+  W.rayBlocked = (o, d, maxT) => {
+    let best = maxT;
+    for (const s of W.solids) {
+      if (!s.enabled) continue;
+      let t0 = 0, t1 = best, ok = true;
+      for (let a = 0; a < 3; a++) {
+        const oa = a === 0 ? o.x : a === 1 ? o.y : o.z, da = a === 0 ? d.x : a === 1 ? d.y : d.z;
+        if (Math.abs(da) < 1e-8) { if (oa < s.min[a] || oa > s.max[a]) { ok = false; break; } continue; }
+        let ta = (s.min[a] - oa) / da, tb = (s.max[a] - oa) / da; if (ta > tb) [ta, tb] = [tb, ta];
+        if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 > t1) { ok = false; break; }
+      }
+      if (ok && t0 < best) best = t0;
+    }
+    return best;
+  };
+  return W;
+}`;
+    }
+
+    const exportModal = document.getElementById('export-modal');
+    function refreshExportCode() {
+      const mode = document.getElementById('export-mode').value;
+      document.getElementById('export-code').value = mode === 'full' ? generateFullFile() : generateSnippet();
+    }
+
+    document.getElementById('btn-export').onclick = () => {
+      refreshExportCode();
+      document.getElementById('copy-status').textContent = '';
+      exportModal.classList.remove('hidden');
+      exportModal.classList.add('flex');
+    };
+    document.getElementById('export-mode').onchange = refreshExportCode;
+    document.getElementById('btn-close-export').onclick = () => {
+      exportModal.classList.add('hidden');
+      exportModal.classList.remove('flex');
+    };
+    document.getElementById('btn-copy-code').onclick = () => {
+      const ta = document.getElementById('export-code');
+      ta.select();
+      document.execCommand('copy');
+      document.getElementById('copy-status').textContent = '✅ Скопировано!';
+    };
+    document.getElementById('btn-download-code').onclick = () => {
+      const blob = new Blob([document.getElementById('export-code').value], { type: 'text/javascript' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'world.js';
+      a.click();
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Инициализация
+    initPresetsUI();
+    setTool('select');
+    loadOriginalWorld();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
